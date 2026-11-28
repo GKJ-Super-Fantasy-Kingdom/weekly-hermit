@@ -1,27 +1,34 @@
+using System;
 using HarmonyLib;
 using SuperFantasyKingdom;
 using SuperFantasyKingdom.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace WeeklyHermit
 {
-    internal sealed class RecruitCardPresentation : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    internal sealed class RecruitCardPresentation : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
+        IPointerDownHandler, IPointerUpHandler
     {
         private static readonly AccessTools.FieldRef<UICardUnit, TextMeshProUGUI> Description =
             AccessTools.FieldRefAccess<UICardUnit, TextMeshProUGUI>("description");
         private static readonly AccessTools.FieldRef<UICardUnit, Image> Frame =
             AccessTools.FieldRefAccess<UICardUnit, Image>("card");
+        private static readonly AccessTools.FieldRef<UICardUnit, Sprite> DefaultFrame =
+            AccessTools.FieldRefAccess<UICardUnit, Sprite>("spriteCardDefault");
         private static readonly AccessTools.FieldRef<UICardUnit, Sprite> SelectedFrame =
             AccessTools.FieldRefAccess<UICardUnit, Sprite>("spriteCardSelected");
-        [SerializeField] private Outline outline;
+        [SerializeField] private RecruitCardOutline outline;
         [SerializeField] private Button action;
-        [SerializeField] private Image frame;
-        [SerializeField] private Sprite selectedFrame;
-        private Sprite previousFrame;
-        private bool hovered;
+        [SerializeField] private UICardUnit card;
+        private InputSystemUIInputModule inputModule;
+        private PointerEventData pointer;
+        private bool pressed;
+        private bool keyboardNavigation;
 
         internal static void Apply(UICardUnit card, UnitBase unit)
         {
@@ -35,56 +42,107 @@ namespace WeeklyHermit
             var purchase = card.GetComponent<RecruitPurchase>();
             var action = purchase ? purchase.Button : card.GetCardButton();
             var frame = Frame(card);
-            if (!action || !frame) return;
-            BindOutline(action, frame, SelectedFrame(card));
-        }
-
-        private static void BindOutline(Button action, Image frame, Sprite selectedFrame)
-        {
+            if (!action || !RecruitCardOutline.Supports(frame)) return;
             var feedback = action.gameObject.AddComponent<RecruitCardPresentation>();
             feedback.action = action;
-            feedback.frame = frame;
-            feedback.selectedFrame = selectedFrame;
-            feedback.outline = frame.gameObject.AddComponent<Outline>();
-            feedback.outline.effectColor = new Color32(255, 246, 196, 255);
-            feedback.outline.effectDistance = new Vector2(2f, -2f);
-            feedback.RefreshOutline();
+            feedback.card = card;
+            feedback.outline = RecruitCardOutline.Create(frame);
         }
 
-        public void OnPointerEnter(PointerEventData data) => hovered = true;
-        public void OnPointerExit(PointerEventData data) => hovered = false;
-        private void LateUpdate() => RefreshOutline();
+        public void OnPointerEnter(PointerEventData data) => pointer = data;
 
-        private void RefreshOutline()
+        public void OnPointerExit(PointerEventData data)
+        {
+            if (pointer != data) return;
+            pointer = null;
+            pressed = false;
+        }
+
+        public void OnPointerDown(PointerEventData data)
+        {
+            if (data.button == PointerEventData.InputButton.Left && action && action.IsInteractable())
+                pressed = true;
+        }
+
+        public void OnPointerUp(PointerEventData data)
+        {
+            if (data.button == PointerEventData.InputButton.Left)
+                pressed = false;
+        }
+
+        private void LateUpdate()
         {
             if (!outline || !action) return;
-            bool selected = EventSystem.current && EventSystem.current.currentSelectedGameObject == gameObject;
+            var events = EventSystem.current;
+            BindInput(events ? events.currentInputModule as InputSystemUIInputModule : null);
             bool gamepad = GamepadManager.Instance && GamepadManager.Instance.IsGamepadInUse();
-            bool showCue = action.isActiveAndEnabled && action.IsInteractable() && (gamepad ? selected : hovered);
+            bool actionable = action.isActiveAndEnabled && action.IsInteractable();
+            if (!actionable) pressed = false;
+            var hit = pointer?.pointerCurrentRaycast.gameObject;
+            bool hovered = hit && ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit) == gameObject;
+            bool selected = events && events.currentSelectedGameObject == gameObject;
+            bool useSelection = gamepad || keyboardNavigation;
+            bool showCue = actionable && (useSelection ? selected : hovered || pressed);
             outline.enabled = showCue;
-            // The same outline looks different on the native hover and selected sprites.
-            // Use the game's selected frame for both actionable states.
-            if (showCue && frame && selectedFrame && frame.sprite != selectedFrame)
+
+            // The EventSystem keeps its selected object when mouse input takes over.
+            // Clear that card's selected sprite at rest, including after a mouse press.
+            if (!card || action != card.GetCardButton()) return;
+            var frame = Frame(card);
+            if (!frame) return;
+            if (!showCue && frame.sprite == SelectedFrame(card))
+                frame.sprite = DefaultFrame(card);
+            else if (showCue && useSelection && frame.sprite == DefaultFrame(card))
+                frame.sprite = SelectedFrame(card);
+        }
+
+        private void BindInput(InputSystemUIInputModule input)
+        {
+            if (inputModule == input) return;
+            if (inputModule)
             {
-                previousFrame = frame.sprite;
-                frame.sprite = selectedFrame;
+                Listen(inputModule.move, OnNavigate, false);
+                Listen(inputModule.submit, OnNavigate, false);
+                Listen(inputModule.point, OnPointer, false);
+                Listen(inputModule.leftClick, OnPointer, false);
             }
-            if (!showCue) RestoreFrame();
+            inputModule = input;
+            if (inputModule)
+            {
+                Listen(inputModule.move, OnNavigate, true);
+                Listen(inputModule.submit, OnNavigate, true);
+                Listen(inputModule.point, OnPointer, true);
+                Listen(inputModule.leftClick, OnPointer, true);
+            }
+        }
+
+        private static void Listen(InputActionReference reference, Action<InputAction.CallbackContext> handler, bool attach)
+        {
+            var input = reference ? reference.action : null;
+            if (input == null) return;
+            if (attach) input.performed += handler;
+            else input.performed -= handler;
+        }
+
+        private void OnNavigate(InputAction.CallbackContext context)
+        {
+            keyboardNavigation = context.control?.device is Keyboard;
+        }
+
+        private void OnPointer(InputAction.CallbackContext context)
+        {
+            // Unity can retain keyboard selection when the player takes over with a mouse.
+            if (context.control?.device is Pointer)
+                keyboardNavigation = false;
         }
 
         private void OnDisable()
         {
-            hovered = false;
+            BindInput(null);
+            pointer = null;
+            pressed = false;
+            keyboardNavigation = false;
             if (outline) outline.enabled = false;
-            RestoreFrame();
-        }
-
-        private void RestoreFrame()
-        {
-            // Native focus or pointer events may already have supplied a new sprite.
-            if (previousFrame && frame && frame.sprite == selectedFrame)
-                frame.sprite = previousFrame;
-            previousFrame = null;
         }
 
         private static void FormatDescription(TextMeshProUGUI description, UnitBase unit)
