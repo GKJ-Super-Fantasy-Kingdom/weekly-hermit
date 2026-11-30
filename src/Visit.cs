@@ -5,9 +5,11 @@ namespace WeeklyHermit
 {
     internal static class Schedule
     {
-        internal static bool IsRepeat(int day, int interval, bool challenge)
+        internal static bool IsRepeat(int day, int interval, bool challenge, bool enabled = true, int firstReturnDay = 0)
         {
-            return !challenge && interval > 0 && day > 2 && (day - 2) % interval == 0;
+            if (challenge || !enabled || interval <= 0) return false;
+            int first = firstReturnDay >= 3 ? firstReturnDay : 2 + interval;
+            return day >= first && (day - first) % interval == 0;
         }
     }
 
@@ -18,9 +20,11 @@ namespace WeeklyHermit
         private readonly Random random;
         private List<T> cards;
         private int next;
+        internal int Choices { get; }
 
-        internal OfferDeck(int runSeed, int day, List<T> candidates)
+        internal OfferDeck(int runSeed, int day, List<T> candidates, int choices = 3)
         {
+            Choices = choices;
             random = new Random(unchecked(runSeed * 397 ^ day));
             Shuffle(candidates);
         }
@@ -38,6 +42,8 @@ namespace WeeklyHermit
             }
         }
 
-        internal T Draw() => next < cards.Count ? cards[next++] : null;
+        internal bool CanReroll(int eligibleCount) => eligibleCount > Choices;
+
+        internal T Draw() => next < Choices && next < cards.Count ? cards[next++] : null;
     }
 }

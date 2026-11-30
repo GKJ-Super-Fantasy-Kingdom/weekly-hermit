@@ -29,8 +29,9 @@ Undead at 1.5×. The role and attack labels fit beside the native keyword panel,
 
 ## Compatibility
 
-- The release candidate was tested on Super Fantasy Kingdom **0.8.070** alongside the other [GKJ mods](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/).
-- [Daily Caravan](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/DailyCaravan/) and the Hermit can share a dawn. The Hermit waits for another active or minimized visitor to finish, and [Visitor Calendar](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/VisitorCalendar/) can show both visits.
+- Built against Super Fantasy Kingdom **0.8.070**. The screenshots show the default three-card layout from an earlier build.
+- [Daily Caravan](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/DailyCaravan/) and the Hermit can share a dawn. The Hermit waits for another active or minimized visitor to finish.
+- [Visitor Calendar](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/VisitorCalendar/) can show actual visits. A calendar build that reads only `IntervalDays` may still forecast repeat dates when repeats are disabled or an explicit first return is set.
 - The Hermit uses the game’s active recruit pool. Banned, jailed, locked, or removed units stay out of offers, including with [Unlimited Jail](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/UnlimitedJail/). An owned unit can rank up only when both the Hermit and merchant allow it.
 - Challenges keep their own Hermit schedule.
 - These community mods can share the same profile. [Achievement Enabler](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/AchievementEnabler/), [Bakery Uses Wheat](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/BakeryUsesWheat/), [More Relics](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/MoreRelics/), [Right Click Skip](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/RightClickSkip/), and [Tavern Food Priorities](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/TavernFoodPriorities/).
@@ -38,6 +39,19 @@ Undead at 1.5×. The role and attack labels fit beside the native keyword panel,
 ## Installation
 
 1. In Thunderstore Mod Manager or [r2modman](https://thunderstore.io/c/super-fantasy-kingdom/p/ebkr/r2modman/), select **Super Fantasy Kingdom** and install **WeeklyHermit** by **GKJ** with both required packages, [BepInExPack](https://thunderstore.io/c/super-fantasy-kingdom/p/BepInEx/BepInExPack/) and [HideManagerGameObject_Config](https://thunderstore.io/c/super-fantasy-kingdom/p/BepInEx/HideManagerGameObject_Config/).
-2. Launch with **Start modded**. To change the seven-day interval, edit `IntervalDays` under `[Schedule]` in `BepInEx/config/gkj.superfantasykingdom.weeklyhermit.cfg` after the first launch. Choose 1–365 days and restart the game. Visits are counted from Day 2.
+2. Launch with **Start modded**.
+
+### Configuration
+
+Edit `BepInEx/config/gkj.superfantasykingdom.weeklyhermit.cfg` in the modded profile after its first launch.
+
+| Section | Setting | Default | Values |
+| --- | --- | --- | --- |
+| `[Schedule]` | `EnableRepeatVisits` | `true` | Set to `false` to keep only the game's own Hermit schedule. |
+| `[Schedule]` | `IntervalDays` | `7` | 1–365 days between repeat visits. |
+| `[Schedule]` | `FirstReturnDay` | `0` | `0` uses Day 2 plus the interval. Choose 3–365 to set the first repeat date. Values 1 and 2 use automatic timing. |
+| `[Recruitment]` | `RecruitChoices` | `3` | 1–3 eligible recruits at each repeat visit, including rerolls. Reroll is available when at least one more eligible recruit exists and you can pay the displayed cost. |
+
+Restart the game after editing the file. The schedule is checked at dawn, including when you Continue. Each repeat offer keeps the choice limit it had when it opened, including on reroll. An existing config keeps its interval, and a resolved visit stays resolved when you Continue from the saved decision.
 
 [Support GKJ Games on Ko-fi](https://ko-fi.com/gkj_games)

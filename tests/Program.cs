@@ -15,6 +15,16 @@ Check(days.Where(day => Schedule.IsRepeat(day, 7, false)).SequenceEqual(new[] { 
 Check(days.All(day => !Schedule.IsRepeat(day, 7, true)), "Challenge uses its authored schedule");
 Check(!Schedule.IsRepeat(2, 1, false) && Schedule.IsRepeat(3, 1, false)
     && Schedule.IsRepeat(12, 5, false), "Configured interval is anchored to Day 2");
+Check(days.All(day => !Schedule.IsRepeat(day, 7, false, enabled: false, firstReturnDay: 4)),
+    "Disabling repeats overrides a custom first return day");
+Check(days.Where(day => Schedule.IsRepeat(day, 5, false, firstReturnDay: 3))
+        .SequenceEqual(new[] { 3, 8, 13, 18, 23, 28 }),
+    "Explicit first return includes Day 3 and anchors later visits");
+Check(days.All(day => !Schedule.IsRepeat(day, 5, true, firstReturnDay: 3))
+    && !Schedule.IsRepeat(2, 5, false, firstReturnDay: 3), "Custom schedule leaves native and Challenge visits alone");
+Check(days.All(day => Schedule.IsRepeat(day, 7, false, firstReturnDay: 2) == Schedule.IsRepeat(day, 7, false))
+    && Schedule.IsRepeat(365, 365, false, firstReturnDay: 365),
+    "Invalid early day uses automatic timing and the explicit upper boundary is valid");
 
 static OfferDeck<string> Deck() => new(1234, 16, new List<string> { "A", "B", "C", "D", "E" });
 var first = Deck();
@@ -27,6 +37,20 @@ Check(new HashSet<string> { first.Draw(), first.Draw() }.SetEquals(new[] { "B", 
     && first.Draw() == null, "Reduced pool cannot return an excluded candidate");
 first.Shuffle(new List<string>());
 Check(first.Draw() == null, "Empty pool terminates");
+
+foreach (int count in new[] { 1, 2, 3 })
+{
+    var limited = new OfferDeck<string>(1234, 16, new List<string> { "A", "B", "C", "D", "E" }, count);
+    Check(Enumerable.Range(0, count).Select(_ => limited.Draw()).SequenceEqual(offer.Take(count))
+        && limited.Draw() == null, $"Choice limit {count} preserves the seeded draw and caps the opening offer");
+    Check(!limited.CanReroll(count) && limited.CanReroll(count + 1),
+        $"Reroll for {count} choices needs one extra eligible unit");
+    var refreshed = new List<string> { "F", "G", "H", "I" };
+    limited.Shuffle(refreshed);
+    var rerolled = Enumerable.Range(0, count).Select(_ => limited.Draw()).ToArray();
+    Check(rerolled.Distinct().Count() == count && rerolled.All(refreshed.Contains)
+        && limited.Draw() == null, $"Reroll keeps the visit's choice limit of {count} and draws from the refreshed pool");
+}
 
 var modUnit = new Recruit("ModKnight", 80);
 var rebalanced = new Recruit("Mage", 51);

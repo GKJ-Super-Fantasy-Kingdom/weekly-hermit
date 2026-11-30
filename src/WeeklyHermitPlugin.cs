@@ -13,20 +13,31 @@ using UnityEngine.UI;
 
 namespace WeeklyHermit
 {
-    [BepInPlugin(PluginId, "Weekly Hermit", "0.1.5")]
+    [BepInPlugin(PluginId, "Weekly Hermit", "0.1.7")]
     public sealed class WeeklyHermitPlugin : BaseUnityPlugin
     {
         private const string PluginId = "gkj.superfantasykingdom.weeklyhermit";
         private Harmony harmony;
+        private static ConfigEntry<bool> enableRepeatVisits;
         private static ConfigEntry<int> interval;
+        private static ConfigEntry<int> firstReturnDay;
+        private static ConfigEntry<int> recruitChoices;
         private static GameManager queuedScene;
         private static GameObject retainedGuest;
 
         private void Awake()
         {
+            enableRepeatVisits = Config.Bind("Schedule", "EnableRepeatVisits", true,
+                "Allow additional Hermit visits in standard runs.");
             interval = Config.Bind("Schedule", "IntervalDays", 7,
-                new ConfigDescription("Days between repeat visits after Day 2 in a standard run.",
+                new ConfigDescription("Days between repeat visits in a standard run.",
                     new AcceptableValueRange<int>(1, 365)));
+            firstReturnDay = Config.Bind("Schedule", "FirstReturnDay", 0,
+                new ConfigDescription("First repeat day (3–365). Use 0 for Day 2 plus the interval. Values 1 and 2 also use automatic timing.",
+                    new AcceptableValueRange<int>(0, 365)));
+            recruitChoices = Config.Bind("Recruitment", "RecruitChoices", 3,
+                new ConfigDescription("Maximum candidates per repeat visit, including its rerolls.",
+                    new AcceptableValueRange<int>(1, 3)));
             Checkpoint.Log = Logger;
             harmony = new Harmony(PluginId);
             harmony.PatchAll(typeof(WeeklyHermitPlugin).Assembly);
@@ -58,7 +69,8 @@ namespace WeeklyHermit
                 var scene = GameManager.Instance;
                 if (scene == queuedScene && target == retainedGuest)
                     return;
-                if (target is GameObject obj && Schedule.IsRepeat(day, interval.Value, MainManager.Instance.IsChallenge())
+                if (target is GameObject obj && Schedule.IsRepeat(day, interval.Value, MainManager.Instance.IsChallenge(),
+                        enableRepeatVisits.Value, firstReturnDay.Value)
                     && !Checkpoint.Resolved && scene != queuedScene && obj.TryGetComponent<GuestHermit>(out var hermit))
                 {
                     queuedScene = scene;
@@ -174,7 +186,7 @@ namespace WeeklyHermit
             if (eligible.Count == 0)
                 yield break;
 
-            var deck = new OfferDeck<Unit>(scene.GetSeed(), day, eligible);
+            var offer = new RepeatOffer(hermit, new OfferDeck<Unit>(scene.GetSeed(), day, eligible, recruitChoices.Value));
             var screen = OverlayManager.Instance.GetMerchantScreen();
             screen.Init(Title(hermit).GetLocalizedString());
             screen.SetActor(hermit.GetDialogueCollection().GetActor());
@@ -182,14 +194,9 @@ namespace WeeklyHermit
             screen.SetUseCardSelectCallback(true);
             screen.SetCallback(ResolveRecruitment);
             screen.CanBan();
-            screen.Units(deck.Draw, getPrice);
-            screen.AllowReroll(cbBefore: merchant =>
-            {
-                var current = EligibleUnits(hermit);
-                deck.Shuffle(current);
-                merchant.SetPossibleItemAmount(current.Count);
-            });
-            screen.SetPossibleItemAmount(eligible.Count);
+            screen.Units(offer.Draw, getPrice);
+            PossibleItemAmount(screen) = eligible.Count;
+            screen.AllowReroll();
             screen.SetCancel(Decline(hermit).GetLocalizedString(),
                 merchant =>
                 {
@@ -203,6 +210,23 @@ namespace WeeklyHermit
 
         private static readonly AccessTools.FieldRef<UIOverlayMerchant, UIEffectKeywordDictionary> Keywords =
             AccessTools.FieldRefAccess<UIOverlayMerchant, UIEffectKeywordDictionary>("keywordDictionary");
+        private static readonly AccessTools.FieldRef<UIOverlayMerchant, int> PossibleItemAmount =
+            AccessTools.FieldRefAccess<UIOverlayMerchant, int>("m_PossibleItemAmount");
+
+        private sealed class RepeatOffer
+        {
+            private readonly GuestHermit hermit;
+            internal readonly OfferDeck<Unit> Deck;
+
+            internal RepeatOffer(GuestHermit hermit, OfferDeck<Unit> deck)
+            {
+                this.hermit = hermit;
+                Deck = deck;
+            }
+
+            internal Unit Draw() => Deck.Draw();
+            internal List<Unit> ReadEligible() => EligibleUnits(hermit);
+        }
 
         [HarmonyPatch(typeof(UIOverlayMerchant), nameof(UIOverlayMerchant.Init))]
         private static class ResetRecruitSpacing
@@ -230,14 +254,67 @@ namespace WeeklyHermit
             AccessTools.FieldRefAccess<UIOverlayMerchant, Action<int, ResourceAmount[]>>("m_Callback");
         private static UICardUnit inspectedCard;
 
-        [HarmonyPatch(typeof(UIOverlayMerchant), "Reroll", typeof(bool), typeof(bool), typeof(bool), typeof(bool))]
-        private static class FinishReroll
+        private static RepeatOffer ActiveRepeatOffer(UIOverlayMerchant merchant, Func<Unit> draw)
         {
-            // The native final affordability refresh can re-enable a depleted deck.
-            private static void Postfix(UIOverlayMerchant __instance, int ___m_PossibleItemAmount)
+            // Init resets the merchant callback but can leave a previous draw delegate in place.
+            return MerchantCallback(merchant) == ResolveRecruitment ? draw?.Target as RepeatOffer : null;
+        }
+
+        [HarmonyPatch(typeof(UIOverlayMerchant), "Reroll", typeof(bool), typeof(bool), typeof(bool), typeof(bool))]
+        private static class RefreshRepeatPool
+        {
+            private static bool Prefix(UIOverlayMerchant __instance, bool doChangeInventory, bool storeReroll,
+                Func<Unit> ___m_GetUnitCallback)
             {
-                if (MerchantCallback(__instance) == ResolveRecruitment)
-                    __instance.SetPossibleItemAmount(___m_PossibleItemAmount);
+                // Reopening after Inspect redraws the original cards. Refresh only on a new draw.
+                if (!doChangeInventory) return true;
+                var offer = ActiveRepeatOffer(__instance, ___m_GetUnitCallback);
+                if (offer == null) return true;
+                var eligible = offer.ReadEligible();
+                PossibleItemAmount(__instance) = eligible.Count;
+                if (storeReroll && !offer.Deck.CanReroll(eligible.Count))
+                {
+                    DisableReroll(__instance);
+                    return false;
+                }
+                offer.Deck.Shuffle(eligible);
+                return true;
+            }
+        }
+
+        // Keep native affordability, cost text and tooltip. The native SetPossibleItemAmount
+        // assumes a three-card offer, so enforce our threshold after each affordability refresh.
+        [HarmonyPatch(typeof(UIOverlayMerchant), "UpdateRerollsLeft")]
+        private static class RepeatRerollAvailability
+        {
+            private static void Postfix(UIOverlayMerchant __instance, Func<Unit> ___m_GetUnitCallback,
+                int ___m_PossibleItemAmount)
+            {
+                var offer = ActiveRepeatOffer(__instance, ___m_GetUnitCallback);
+                if (offer != null && !offer.Deck.CanReroll(___m_PossibleItemAmount))
+                    DisableReroll(__instance);
+            }
+        }
+
+        private static void DisableReroll(UIOverlayMerchant screen)
+        {
+            var button = screen.transform.Find("Panel/Buttons/Reroll/Button").GetComponent<CanvasGroup>();
+            button.blocksRaycasts = false;
+            button.interactable = false;
+            button.alpha = 0.6f;
+        }
+
+        [HarmonyPatch(typeof(UIOverlayMerchant), "Banish")]
+        private static class RefillShortOffer
+        {
+            private static void Postfix(UIOverlayMerchant __instance, Func<Unit> ___m_GetUnitCallback,
+                List<string> ___m_ChosenUnits, int ___m_Bans)
+            {
+                // Native Banish redraws for free after three bans. Extend that action to smaller offers.
+                var offer = ActiveRepeatOffer(__instance, ___m_GetUnitCallback);
+                if (offer != null && offer.Deck.Choices < 3
+                    && ___m_Bans == ___m_ChosenUnits.Count)
+                    __instance.Reroll(doChangeInventory: true, fromSave: false, storeReroll: false);
             }
         }
 

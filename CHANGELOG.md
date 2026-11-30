@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+
+- Turn repeat visits on or off, set the first return day, and choose how many recruits appear at each repeat visit.
+- Smaller offers keep the native reroll price and require at least one extra eligible recruit to reroll.
+- Recruit card outlines follow the actionable card or Buy button through mouse hover, keyboard or controller focus, and press.
+
 ## 0.1.5
 
 - Updated the Thunderstore icon to the lantern-lit Hermit portrait.
