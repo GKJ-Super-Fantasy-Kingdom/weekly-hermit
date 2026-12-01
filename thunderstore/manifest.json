@@ -1,6 +1,6 @@
 {
   "name": "WeeklyHermit",
-  "version_number": "0.1.7",
+  "version_number": "0.1.8",
   "website_url": "https://github.com/GKJ-Super-Fantasy-Kingdom/weekly-hermit",
   "description": "Recruit from the Hermit after Day 2. Configure when repeat visits happen and how many recruits appear.",
   "dependencies": [

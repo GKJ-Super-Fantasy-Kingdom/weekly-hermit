@@ -43,6 +43,8 @@ Restart the game after editing the file. The schedule is checked at dawn, includ
 
 ## Compatibility
 
+This release was checked in the combined Human and Undead lineup on Super Fantasy Kingdom **0.8.071** (Steam build 27039786).
+
 - Built against Super Fantasy Kingdom **0.8.070**. The screenshots show the default three-card layout from an earlier build.
 - [Daily Caravan](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/DailyCaravan/) and the Hermit can share a dawn. The Hermit waits for another active or minimized visitor to finish.
 - [Visitor Calendar](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/VisitorCalendar/) can show actual visits. A calendar build that reads only `IntervalDays` may still forecast repeat dates when repeats are disabled or an explicit first return is set.

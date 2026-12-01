@@ -13,7 +13,7 @@ using UnityEngine.UI;
 
 namespace WeeklyHermit
 {
-    [BepInPlugin(PluginId, "Weekly Hermit", "0.1.7")]
+    [BepInPlugin(PluginId, "Weekly Hermit", "0.1.8")]
     public sealed class WeeklyHermitPlugin : BaseUnityPlugin
     {
         private const string PluginId = "gkj.superfantasykingdom.weeklyhermit";
@@ -27,6 +27,15 @@ namespace WeeklyHermit
 
         private void Awake()
         {
+            const string testedGameVersion = "0.8.071";
+            var runningGameVersion = UnityEngine.Application.version;
+            if (!System.Version.TryParse(runningGameVersion, out var gameVersion) ||
+                gameVersion > new System.Version(testedGameVersion))
+            {
+                Logger.LogWarning($"Super Fantasy Kingdom {runningGameVersion} is untested for this mod. " +
+                    $"Last tested on {testedGameVersion}. If you encounter an issue while playing with this mod, report it at https://github.com/GKJ-Super-Fantasy-Kingdom/weekly-hermit/issues");
+            }
+
             enableRepeatVisits = Config.Bind("Schedule", "EnableRepeatVisits", true,
                 "Allow additional Hermit visits in standard runs.");
             interval = Config.Bind("Schedule", "IntervalDays", 7,
